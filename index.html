@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TGHAO 自动查单监控</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0a0f;--panel:#12121a;--card:#1a1a26;--border:#252535;
+  --primary:#7c3aed;--primary-light:#a78bfa;--green:#10b981;--red:#ef4444;
+  --yellow:#f59e0b;--blue:#3b82f6;--text:#e4e4e7;--muted:#71717a;--orange:#f97316;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding:20px;font-size:14px}
+.container{max-width:900px;margin:0 auto}
+h1{font-size:20px;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+h1 .dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+h1 .dot.red{background:var(--red)}
+h1 .dot.yellow{background:var(--yellow)}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(1.3)}}
+.subtitle{color:var(--muted);font-size:12px;margin-bottom:20px}
+/* 搜索区 */
+.search-box{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:16px}
+.search-row{display:flex;gap:10px;align-items:stretch}
+.search-row input{flex:1;padding:12px 16px;background:var(--card);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:15px;outline:none;transition:border .2s}
+.search-row input:focus{border-color:var(--primary)}
+.search-row button{padding:12px 20px;background:var(--primary);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .2s}
+.search-row button:hover{background:var(--primary-light)}
+.search-row button:disabled{opacity:.5;cursor:not-allowed}
+.search-row button.btn-green{background:var(--green)}
+.search-row button.btn-green:hover{background:#059669}
+.search-row button.btn-red{background:var(--red)}
+.search-row button.btn-red:hover{background:#dc2626}
+.tips{margin-top:12px;font-size:12px;color:var(--muted);line-height:1.8}
+.tips code{background:var(--card);padding:2px 6px;border-radius:4px;color:var(--primary-light);font-size:11px}
+/* 设置区 */
+.settings-box{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 20px;margin-bottom:16px}
+.settings-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.settings-row label{font-size:13px;color:var(--muted);white-space:nowrap;min-width:80px}
+.settings-row input[type="text"],.settings-row input[type="number"]{padding:8px 12px;background:var(--card);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;outline:none;width:200px}
+.settings-row input:focus{border-color:var(--primary)}
+.settings-row select{padding:8px 12px;background:var(--card);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;outline:none}
+/* 监控列表 */
+.monitor-section{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:16px}
+.section-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px}
+.section-header h2{font-size:16px}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600}
+.badge-green{background:rgba(16,185,129,.15);color:var(--green)}
+.badge-red{background:rgba(239,68,68,.15);color:var(--red)}
+.badge-yellow{background:rgba(245,158,11,.15);color:var(--yellow)}
+.badge-blue{background:rgba(59,130,246,.15);color:var(--blue)}
+.badge-purple{background:rgba(124,58,237,.15);color:var(--primary-light)}
+.btn-small{padding:6px 12px;background:var(--card);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;cursor:pointer;transition:all .2s}
+.btn-small:hover{border-color:var(--primary);color:var(--primary-light)}
+.btn-orange{background:var(--orange);color:#fff;border:none}
+.btn-orange:hover{background:#ea580c}
+/* 订单卡片 */
+.order-list{display:flex;flex-direction:column;gap:10px}
+.order-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;transition:all .3s;animation:slideIn .4s ease}
+@keyframes slideIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:translateY(0)}}
+.order-card.new{border-color:var(--green);box-shadow:0 0 12px rgba(16,185,129,.2)}
+.order-header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.order-title{font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px}
+.order-title .icon{font-size:16px}
+.order-status{font-size:11px;padding:3px 8px;border-radius:4px;font-weight:600;white-space:nowrap}
+.status-completed{background:rgba(16,185,129,.15);color:var(--green)}
+.status-expired{background:rgba(113,113,122,.15);color:var(--muted)}
+.status-pending{background:rgba(245,158,11,.15);color:var(--yellow)}
+.order-body{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:12px;color:var(--muted)}
+.order-body .label{color:var(--muted)}
+.order-body .value{color:var(--text);font-weight:500}
+.order-body .value.price{color:var(--green);font-weight:700}
+.order-body .value.order-id{color:var(--primary-light);font-family:monospace;font-size:11px;word-break:break-all}
+.order-detail{margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);display:none}
+.order-detail.show{display:block;animation:fadeIn .3s}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.detail-row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:12px;gap:10px}
+.detail-row .label{color:var(--muted);white-space:nowrap}
+.detail-row .value{color:var(--text);word-break:break-all;text-align:right;font-family:monospace;font-size:11px}
+.copy-btn{margin-left:6px;padding:2px 6px;background:var(--primary);color:#fff;border:none;border-radius:3px;font-size:10px;cursor:pointer}
+.copy-btn:hover{background:var(--primary-light)}
+/* 空状态 */
+.empty-state{text-align:center;padding:40px 20px;color:var(--muted)}
+.empty-state .icon{font-size:40px;margin-bottom:12px}
+.empty-state p{font-size:13px;line-height:1.8}
+/* 通知弹窗 */
+.notification{position:fixed;top:20px;right:20px;background:var(--panel);border:1px solid var(--green);border-radius:10px;padding:14px 18px;box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:999;animation:slideRight .3s ease;max-width:340px}
+@keyframes slideRight{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+.notification .title{font-weight:700;color:var(--green);font-size:13px;margin-bottom:4px}
+.notification .body{font-size:12px;color:var(--text);line-height:1.5}
+.notification.error{border-color:var(--red)}
+.notification.error .title{color:var(--red)}
+/* 日志 */
+.log-box{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;max-height:150px;overflow-y:auto;font-size:11px;font-family:monospace;color:var(--muted);line-height:1.7}
+.log-box .log-time{color:var(--primary-light)}
+.log-box .log-ok{color:var(--green)}
+.log-box .log-err{color:var(--red)}
+.log-box .log-warn{color:var(--yellow)}
+/* 统计 */
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.stat-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center}
+.stat-num{font-size:22px;font-weight:700}
+.stat-label{font-size:11px;color:var(--muted);margin-top:4px}
+/* 进度条 */
+.progress-bar{height:4px;background:var(--border);border-radius:2px;overflow:hidden;margin-top:8px}
+.progress-bar .fill{height:100%;background:var(--primary);border-radius:2px;transition:width .3s}
+/* 帮助 */
+.help-box{background:rgba(124,58,237,.08);border:1px solid rgba(124,58,237,.3);border-radius:8px;padding:12px;margin-top:12px;font-size:12px;color:var(--muted);line-height:1.8}
+.help-box strong{color:var(--primary-light)}
+.help-box .step{margin-bottom:6px}
+/* 状态指示器 */
+.status-indicator{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:20px;font-weight:500}
+.status-indicator.running{background:rgba(16,185,129,.1);color:var(--green)}
+.status-indicator.stopped{background:rgba(113,113,122,.1);color:var(--muted)}
+.status-indicator.error{background:rgba(239,68,68,.1);color:var(--red)}
+.status-indicator .pulse-dot{width:6px;height:6px;border-radius:50%;background:currentColor;animation:pulse 1.5s infinite}
+/* 手动录入 */
+.manual-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.manual-form input,.manual-form select{padding:10px 12px;background:var(--card);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;outline:none}
+.manual-form input:focus,.manual-form select:focus{border-color:var(--primary)}
+.manual-form .full{grid-column:1/-1}
+@media(max-width:600px){
+  .search-row{flex-direction:column}
+  .order-body{grid-template-columns:1fr}
+  .stats-row{grid-template-columns:repeat(2,1fr)}
+  .manual-form{grid-template-columns:1fr}
+  .settings-row{flex-direction:column;align-items:flex-start}
+  .settings-row input{width:100%}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1><span class="dot" id="mainDot"></span> TGHAO 自动查单监控</h1>
+  <p class="subtitle">自动轮询查单 → 新订单弹窗提醒 → 本地存储 · 无需手动操作</p>
+
+  <!-- 设置区 -->
+  <div class="settings-box">
+    <div class="section-header" style="margin-bottom:10px">
+      <h2>⚙️ 监控设置</h2>
+      <div id="monitorStatus" class="status-indicator stopped"><span class="pulse-dot"></span><span id="statusText">已停止</span></div>
+    </div>
+    <div class="settings-row">
+      <label>查单接口地址:</label>
+      <input type="text" id="apiUrl" value="https://tghao.com/?c=api&act=query_order" style="flex:1;min-width:250px">
+    </div>
+    <div class="settings-row">
+      <label>AppID:</label>
+      <input type="text" id="apiAppid" placeholder="在tghao后台获取的appid" style="width:200px">
+      <label style="min-width:auto">轮询间隔(秒):</label>
+      <input type="number" id="pollInterval" value="30" min="10" max="300" style="width:80px">
+    </div>
+    <div class="settings-row">
+      <label>请求方式:</label>
+      <select id="reqMethod">
+        <option value="GET">GET</option>
+        <option value="POST" selected>POST</option>
+      </select>
+      <label style="min-width:auto">联系人参数字段名:</label>
+      <input type="text" id="contactField" value="contact" style="width:120px" placeholder="如 contact/email/phone">
+    </div>
+    <div class="progress-bar"><div class="fill" id="progressFill" style="width:0%"></div></div>
+    <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn-small btn-green" id="startBtn" onclick="startMonitor()">▶️ 启动自动监控</button>
+      <button class="btn-small btn-red" id="stopBtn" onclick="stopMonitor()" disabled>⏹ 停止</button>
+      <button class="btn-small" onclick="testConnection()">🔌 测试连接</button>
+      <button class="btn-small" onclick="document.getElementById('settingsBox').style.display='block'">📋 高级设置</button>
+    </div>
+  </div>
+
+  <!-- 统计 -->
+  <div class="stats-row">
+    <div class="stat-card"><div class="stat-num" id="statTotal" style="color:var(--text)">0</div><div class="stat-label">总订单</div></div>
+    <div class="stat-card"><div class="stat-num" id="statCompleted" style="color:var(--green)">0</div><div class="stat-label">已完成</div></div>
+    <div class="stat-card"><div class="stat-num" id="statExpired" style="color:var(--muted)">0</div><div class="stat-label">已过期</div></div>
+    <div class="stat-card"><div class="stat-num" id="statContacts" style="color:var(--primary-light)">0</div><div class="stat-label">监控联系方式</div></div>
+  </div>
+
+  <!-- 监控列表 -->
+  <div class="monitor-section">
+    <div class="section-header">
+      <h2>📡 监控中的联系方式</h2>
+      <div>
+        <button class="btn-small" onclick="checkAllNow()">🔄 立即查全部</button>
+        <button class="btn-small btn-orange" onclick="showAddContact()">➕ 添加</button>
+      </div>
+    </div>
+    <div id="addContactRow" style="display:none;margin-bottom:12px">
+      <div style="display:flex;gap:8px;align-items:center">
+        <input id="newContactInput" type="text" placeholder="输入联系方式（手机号/邮箱/QQ）" style="flex:1;padding:10px 14px;background:var(--card);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;outline:none">
+        <button class="btn-small btn-orange" onclick="addContact()">添加</button>
+        <button class="btn-small" onclick="document.getElementById('addContactRow').style.display='none'">取消</button>
+      </div>
+    </div>
+    <div id="monitorList" class="order-list">
+      <div class="empty-state"><div class="icon">📭</div><p>还没有监控的联系方式<br>点「添加」按钮加入</p></div>
+    </div>
+  </div>
+
+  <!-- 查询结果 -->
+  <div class="monitor-section">
+    <div class="section-header">
+      <h2>📋 全部订单</h2>
+      <div>
+        <button class="btn-small" onclick="clearAllData()">🗑️ 清空全部</button>
+        <button class="btn-small" onclick="exportCSV()">📥 导出CSV</button>
+      </div>
+    </div>
+    <div id="resultList" class="order-list">
+      <div class="empty-state"><div class="icon">🔍</div><p>暂无订单数据，启动监控后将自动获取</p></div>
+    </div>
+  </div>
+
+  <!-- 手动录入 -->
+  <div class="monitor-section">
+    <div class="section-header">
+      <h2>✍️ 手动补录订单</h2>
+    </div>
+    <div class="manual-form">
+      <input id="mContact" placeholder="联系方式">
+      <input id="mOrderId" placeholder="订单号">
+      <input id="mProduct" placeholder="商品名称" class="full">
+      <input id="mAmount" placeholder="金额" type="number" step="0.01">
+      <select id="mStatus">
+        <option value="已完成">已完成</option>
+        <option value="已过期">已过期</option>
+        <option value="待支付">待支付</option>
+      </select>
+      <input id="mTime" placeholder="下单时间" class="full">
+      <input id="mCard" placeholder="卡密/凭证（选填）" class="full">
+      <button class="btn-small btn-orange full" style="padding:10px" onclick="addManualOrder()">✅ 添加订单</button>
+    </div>
+  </div>
+
+  <!-- 高级设置 -->
+  <div class="monitor-section" id="settingsBox" style="display:none">
+    <div class="section-header">
+      <h2>🔧 高级设置</h2>
+      <button class="btn-small" onclick="document.getElementById('settingsBox').style.display='none'">收起</button>
+    </div>
+    <div class="settings-row">
+      <label>自定义请求头(JSON):</label>
+      <input type="text" id="customHeaders" placeholder='{"Authorization":"Bearer xxx"}' style="flex:1">
+    </div>
+    <div class="settings-row">
+      <label>额外请求参数(JSON):</label>
+      <input type="text" id="extraParams" placeholder='{"format":"json","v":"1.0"}' style="flex:1">
+    </div>
+    <div class="settings-row">
+      <label>响应数据映射:</label>
+      <input type="text" id="respMapping" placeholder='订单号:order_id,商品:product,金额:amount,状态:status' style="flex:1">
+    </div>
+    <div class="help-box">
+      <strong>响应映射说明：</strong>告诉系统从API返回的JSON里取哪些字段。<br>
+      格式：<code>本地字段名:JSON字段名</code>，多个用逗号分隔<br>
+      例：<code>orderId:order_id,product:goods_name,amount:price,status:state,time:create_time,card:card_key</code>
+    </div>
+  </div>
+
+  <!-- 使用说明 -->
+  <div class="monitor-section">
+    <div class="section-header"><h2>📖 使用说明</h2></div>
+    <div class="help-box">
+      <div class="step"><strong>步骤1：</strong>登录 tghao.com 后台，找到 API/接口 设置页面，获取你的 <code>appid</code></div>
+      <div class="step"><strong>步骤2：</strong>把 appid 填到上方设置区，添加要监控的联系方式（手机号/邮箱）</div>
+      <div class="step"><strong>步骤3：</strong>点「测试连接」确认接口能通，再点「启动自动监控」</div>
+      <div class="step"><strong>步骤4：</strong>系统每 N 秒自动调用接口查单，发现新订单立即弹窗提醒</div>
+      <div class="step" style="margin-top:8px;color:var(--yellow)">⚠️ 如果 tghao 接口有签名/加密，需要在「高级设置」里配置请求头和额外参数</div>
+      <div class="step" style="color:var(--yellow)">⚠️ 所有数据保存在浏览器本地（localStorage），不会上传任何地方</div>
+    </div>
+  </div>
+
+  <!-- 操作日志 -->
+  <div class="monitor-section">
+    <div class="section-header"><h2>📜 操作日志</h2></div>
+    <div id="logBox" class="log-box">等待操作...</div>
+  </div>
+</div>
+
+<script>
+// ============ 数据存储 ============
+const STORAGE_KEY = 'tghao_monitor_v2';
+let data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"contacts":[],"orders":[],"config":{}}');
+
+function save(){localStorage.setItem(STORAGE_KEY,JSON.stringify(data))}
+
+function log(msg,type='info'){
+  const box=document.getElementById('logBox');
+  const time=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  const cls=type==='ok'?'log-ok':type==='err'?'log-err':type==='warn'?'log-warn':'log-time';
+  box.innerHTML+=`<div><span class="log-time">[${time}]</span> <span class="${cls}">${msg}</span></div>`;
+  box.scrollTop=box.scrollHeight;
+  // 限制日志行数
+  const lines=box.querySelectorAll('div');
+  if(lines.length>200){lines[0].remove()}
+}
+
+// ============ 配置 ============
+function getConfig(){
+  return {
+    apiUrl: document.getElementById('apiUrl').value.trim(),
+    appid: document.getElementById('apiAppid').value.trim(),
+    pollInterval: parseInt(document.getElementById('pollInterval').value)||30,
+    method: document.getElementById('reqMethod').value,
+    contactField: document.getElementById('contactField').value.trim()||'contact',
+    customHeaders: document.getElementById('customHeaders').value.trim(),
+    extraParams: document.getElementById('extraParams').value.trim(),
+    respMapping: document.getElementById('respMapping').value.trim()
+  };
+}
+
+// ============ 状态管理 ============
+let monitorTimer=null;
+let countdownTimer=null;
+let countdown=0;
+
+function setStatus(state,text){
+  const el=document.getElementById('monitorStatus');
+  const dot=document.getElementById('mainDot');
+  el.className='status-indicator '+state;
+  document.getElementById('statusText').textContent=text;
+  dot.className='dot '+(state==='running'?'':state==='error'?'red':'yellow');
+}
+
+function updateProgress(percent){
+  document.getElementById('progressFill').style.width=percent+'%';
+}
+
+// ============ 核心：调用查单接口 ============
+async function callQueryAPI(contact){
+  const cfg=getConfig();
+  const url=new URL(cfg.apiUrl);
+  
+  // 构建请求参数
+  const params={};
+  if(cfg.appid) params.appid=cfg.appid;
+  params[cfg.contactField]=contact;
+  
+  // 额外参数
+  if(cfg.extraParams){
+    try{
+      const extra=JSON.parse(cfg.extraParams);
+      Object.assign(params,extra);
+    }catch(e){log('额外参数JSON解析失败','err')}
+  }
+
+  // 构建请求头
+  const headers={'Content-Type':'application/x-www-form-urlencoded'};
+  if(cfg.customHeaders){
+    try{
+      const custom=JSON.parse(cfg.customHeaders);
+      Object.assign(headers,custom);
+    }catch(e){log('自定义请求头JSON解析失败','err')}
+  }
+
+  let requestUrl=url.toString();
+  let requestOptions={method:cfg.method,headers};
+
+  if(cfg.method==='GET'){
+    Object.keys(params).forEach(k=>url.searchParams.set(k,params[k]));
+    requestUrl=url.toString();
+  }else{
+    const body=new URLSearchParams(params);
+    requestOptions.body=body.toString();
+  }
+
+  log(`请求: ${cfg.method} ${requestUrl.replace(/appid=[^&]+/,'appid=***')} | contact=${contact}`);
+  
+  const resp=await fetch(requestUrl,requestOptions);
+  const text=await resp.text();
+  
+  let json;
+  try{json=JSON.parse(text)}catch(e){throw new Error('响应不是有效JSON: '+text.substring(0,200))}
+  
+  if(!resp.ok) throw new Error(`HTTP ${resp.status}: ${text.substring(0,200)}`);
+  
+  return json;
+}
+
+// ============ 解析响应 ============
+function parseOrderResponse(json,contact){
+  const cfg=getConfig();
+  const mapping={};
+  
+  // 默认映射（常见字段名）
+  const defaults={
+    orderId:['order_id','orderId','order_no','ordersn','id'],
+    product:['product','goods_name','title','name','item_name'],
+    amount:['amount','price','total_price','money','fee'],
+    status:['status','state','order_status'],
+    time:['time','create_time','add_time','date','created_at'],
+    card:['card','card_key','kami','password','credential']
+  };
+
+  // 用户自定义映射覆盖
+  if(cfg.respMapping){
+    const parts=cfg.respMapping.split(',');
+    parts.forEach(p=>{
+      const [local,remote]=p.split(':').map(s=>s.trim());
+      if(local&&remote){
+        if(!defaults[local])defaults[local]=[];
+        defaults[local].unshift(remote);
+      }
+    });
+  }
+
+  // 在JSON中查找字段（支持点号路径如 data.order_id）
+  function findValue(obj,keys){
+    for(const key of keys){
+      const parts=key.split('.');
+      let val=obj;
+      for(const p of parts){
+        if(val&&typeof val==='object'&&p in val)val=val[p];
+        else{val=undefined;break}
+      }
+      if(val!==undefined&&val!==null&&val!=='')return val;
+    }
+    return undefined;
+  }
+
+  // 支持两种返回结构：直接是数组/对象，或包裹在 data/result 里
+  let orderList=[];
+  if(Array.isArray(json)) orderList=json;
+  else if(Array.isArray(json.data)) orderList=json.data;
+  else if(Array.isArray(json.result)) orderList=json.result;
+  else if(Array.isArray(json.orders)) orderList=json.orders;
+  else if(json.data&&Array.isArray(json.data.list)) orderList=json.data.list;
+  else if(json.data&&Array.isArray(json.data.data)) orderList=json.data.data;
+  else{
+    // 单个订单对象
+    orderList=[json.data||json];
+  }
+
+  return orderList.map(item=>{
+    const getStr=keys=>{const v=findValue(item,keys);return v?String(v):''};
+    const getNum=keys=>{const v=findValue(item,keys);return parseFloat(v)||0};
+    
+    let status=getStr(defaults.status);
+    // 状态标准化
+    if(/完成|成功|已付|success|completed|paid/i.test(status)) status='已完成';
+    else if(/过期|失效|取消|expire|cancel|fail/i.test(status)) status='已过期';
+    else if(/待|等待|pending|waiting|unpaid/i.test(status)) status='待支付';
+    else if(status) status='已完成'; // 默认完成
+    else status='已完成';
+
+    return {
+      contact,
+      orderId:getStr(defaults.orderId)||'未知订单号',
+      product:getStr(defaults.product)||'未知商品',
+      amount:getNum(defaults.amount),
+      status,
+      time:getStr(defaults.time)||new Date().toLocaleString('zh-CN'),
+      card:getStr(defaults.card)||'',
+      _new:true,
+      createdAt:Date.now()
+    };
+  }).filter(o=>o.orderId&&o.orderId!=='未知订单号');
+}
+
+// ============ 监控循环 ============
+async function pollContact(contact){
+  try{
+    const json=await callQueryAPI(contact);
+    log(`✅ ${contact} 接口返回成功`,'ok');
+    
+    // 检测响应中的错误码
+    if(json.code&&json.code!==0&&json.code!==1&&json.code!=='0'&&json.code!=='1'){
+      if(/appid|app_id|appKey/i.test(JSON.stringify(json))){
+        log(`⚠️ ${contact}: appid可能无效或缺失`,'warn');
+      }else{
+        log(`⚠️ ${contact}: ${json.msg||json.message||'接口返回异常'}`,'warn');
+      }
+      return;
+    }
+
+    const orders=parseOrderResponse(json,contact);
+    
+    if(orders.length===0){
+      log(`📭 ${contact}: 无订单数据`,'info');
+      return;
+    }
+
+    let newCount=0;
+    orders.forEach(o=>{
+      if(!data.orders.some(x=>x.orderId===o.orderId)){
+        o._new=true;
+        data.orders.push(o);
+        newCount++;
+        showNotification('🆕 新订单!',`${o.product}\n金额: ¥${o.amount}\n联系: ${o.contact}`);
+      }
+    });
+
+    if(newCount>0){
+      log(`🎉 ${contact}: 发现 ${newCount} 条新订单!`,'ok');
+    }else{
+      log(`📋 ${contact}: ${orders.length} 条订单（无新增）`);
+    }
+    
+    // 标记已读
+    data.orders.forEach(o=>{if(o.contact===contact)o._new=false});
+    save();
+    renderAll();
+  }catch(err){
+    log(`❌ ${contact}: ${err.message}`,'err');
+  }
+}
+
+function startMonitor(){
+  const cfg=getConfig();
+  if(!cfg.appid){log('请先填写 AppID','err');alert('请先填写 AppID！\n在tghao后台获取后填入上方设置区。');return}
+  if(data.contacts.length===0){log('请先添加要监控的联系方式','err');alert('请先添加要监控的联系方式！');return}
+  
+  if(monitorTimer){stopMonitor()}
+  
+  const interval=cfg.pollInterval*1000;
+  log(`🟢 自动监控已启动，每 ${cfg.pollInterval} 秒轮询一次`,'ok');
+  setStatus('running','监控中');
+  document.getElementById('startBtn').disabled=true;
+  document.getElementById('stopBtn').disabled=false;
+
+  // 立即执行一次
+  data.contacts.forEach((c,i)=>{
+    setTimeout(()=>pollContact(c),i*1500);
+  });
+
+  // 定时轮询
+  monitorTimer=setInterval(()=>{
+    countdown=cfg.pollInterval;
+    data.contacts.forEach((c,i)=>{
+      setTimeout(()=>pollContact(c),i*1500);
+    });
+    startCountdown();
+  },interval);
+
+  // 启动倒计时显示
+  countdown=cfg.pollInterval;
+  startCountdown();
+}
+
+function startCountdown(){
+  if(countdownTimer)clearInterval(countdownTimer);
+  updateProgress(100);
+  const total=countdown;
+  countdownTimer=setInterval(()=>{
+    countdown--;
+    const pct=Math.max(0,(countdown/total)*100);
+    updateProgress(pct);
+    if(countdown<=0)clearInterval(countdownTimer);
+  },1000);
+}
+
+function stopMonitor(){
+  if(monitorTimer){clearInterval(monitorTimer);monitorTimer=null}
+  if(countdownTimer){clearInterval(countdownTimer);countdownTimer=null}
+  setStatus('stopped','已停止');
+  updateProgress(0);
+  document.getElementById('startBtn').disabled=false;
+  document.getElementById('stopBtn').disabled=true;
+  log('🔴 自动监控已停止');
+}
+
+// ============ 测试连接 ============
+async function testConnection(){
+  const cfg=getConfig();
+  if(!cfg.appid){log('请先填写 AppID','err');return}
+  if(data.contacts.length===0){log('请先添加至少一个联系方式','err');return}
+  
+  const testContact=data.contacts[0];
+  log(`🔌 测试连接: ${testContact}...`);
+  
+  try{
+    const json=await callQueryAPI(testContact);
+    log(`测试响应: ${JSON.stringify(json).substring(0,500)}`,'info');
+    
+    if(json.code===400||/appid/i.test(JSON.stringify(json))){
+      log('⚠️ appid参数错误，请检查AppID是否正确','err');
+      return;
+    }
+    
+    const orders=parseOrderResponse(json,testContact);
+    log(`✅ 连接成功! 解析到 ${orders.length} 条订单`,'ok');
+    if(orders.length>0){
+      log(`示例: ${orders[0].product} | ¥${orders[0].amount} | ${orders[0].status}`,'info');
+    }
+  }catch(err){
+    log(`❌ 连接失败: ${err.message}`,'err');
+  }
+}
+
+// ============ 联系方式管理 ============
+function showAddContact(){
+  document.getElementById('addContactRow').style.display='flex';
+  document.getElementById('newContactInput').focus();
+}
+
+function addContact(){
+  const c=document.getElementById('newContactInput').value.trim();
+  if(!c){log('请输入联系方式','err');return}
+  if(!data.contacts.includes(c)){
+    data.contacts.push(c);
+    save();
+    log(`已加入监控: ${c}`,'ok');
+    renderMonitors();
+    updateStats();
+  }else{
+    log(`已在监控列表中: ${c}`,'err');
+  }
+  document.getElementById('newContactInput').value='';
+  document.getElementById('addContactRow').style.display='none';
+}
+
+function removeContact(c){
+  data.contacts=data.contacts.filter(x=>x!==c);
+  save();
+  renderMonitors();
+  updateStats();
+  log(`已移除监控: ${c}`);
+}
+
+function checkAllNow(){
+  if(data.contacts.length===0){log('监控列表为空','err');return}
+  log(`手动触发: 立即查询 ${data.contacts.length} 个联系方式`);
+  data.contacts.forEach((c,i)=>{
+    setTimeout(()=>pollContact(c),i*1500);
+  });
+}
+
+// ============ 手动录入 ============
+function addManualOrder(){
+  const contact=document.getElementById('mContact').value.trim();
+  const orderId=document.getElementById('mOrderId').value.trim();
+  const product=document.getElementById('mProduct').value.trim();
+  const amount=parseFloat(document.getElementById('mAmount').value)||0;
+  const status=document.getElementById('mStatus').value;
+  const time=document.getElementById('mTime').value.trim()||new Date().toLocaleString('zh-CN');
+  const card=document.getElementById('mCard').value.trim();
+
+  if(!contact||!orderId||!product){log('联系方式/订单号/商品名称不能为空','err');return}
+  if(data.orders.some(o=>o.orderId===orderId)){log(`订单已存在: ${orderId}`,'err');return}
+
+  const order={contact,orderId,product,amount,status,time,card,_new:true,createdAt:Date.now()};
+  data.orders.push(order);
+  if(!data.contacts.includes(contact))data.contacts.push(contact);
+  save();
+  log(`✅ 新增订单: ${orderId} (${product})`,'ok');
+  showNotification('📝 手动录入成功',`${product}\n金额: ¥${amount}`);
+
+  ['mOrderId','mProduct','mAmount','mTime','mCard'].forEach(id=>document.getElementById(id).value='');
+  renderAll();
+}
+
+// ============ 渲染 ============
+function renderMonitors(){
+  const el=document.getElementById('monitorList');
+  if(data.contacts.length===0){
+    el.innerHTML='<div class="empty-state"><div class="icon">📭</div><p>还没有监控的联系方式</p></div>';
+    return;
+  }
+  el.innerHTML=data.contacts.map(c=>{
+    const orders=data.orders.filter(o=>o.contact===c);
+    const newCount=orders.filter(o=>o._new).length;
+    return `<div class="order-card${newCount?' new':''}">
+      <div class="order-header">
+        <div class="order-title">📱 ${c} ${newCount?`<span class="badge badge-green">${newCount}条新</span>`:''}</div>
+        <div style="display:flex;gap:6px">
+          <button class="btn-small" onclick="pollContact('${c}')">🔍 查</button>
+          <button class="btn-small" onclick="removeContact('${c}')">✕</button>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted)">已记录 ${orders.length} 条订单</div>
+    </div>`;
+  }).join('');
+}
+
+function renderResults(list){
+  const el=document.getElementById('resultList');
+  const orders=list||data.orders;
+  if(orders.length===0){
+    el.innerHTML='<div class="empty-state"><div class="icon">🔍</div><p>暂无订单数据</p></div>';
+    return;
+  }
+  const sorted=[...orders].sort((a,b)=>b.createdAt-a.createdAt);
+  el.innerHTML=sorted.map(o=>{
+    const statusClass=o.status==='已完成'?'status-completed':o.status==='已过期'?'status-expired':'status-pending';
+    const icon=o.product.includes('Telegram')?'✈️':o.product.includes('Twitter')?'🐦':o.product.includes('Facebook')?'📘':o.product.includes('Instagram')?'📷':o.product.includes('Discord')?'🎮':o.product.includes('Apple')?'🍎':o.product.includes('Google')?'🔍':'🔑';
+    return `<div class="order-card${o._new?' new':''}>
+      <div class="order-header">
+        <div class="order-title">${icon} ${o.product}</div>
+        <span class="order-status ${statusClass}">${o.status}</span>
+      </div>
+      <div class="order-body">
+        <div><span class="label">订单号:</span> <span class="value order-id">${o.orderId}</span></div>
+        <div><span class="label">金额:</span> <span class="value price">¥${o.amount}</span></div>
+        <div><span class="label">联系方式:</span> <span class="value">${o.contact}</span></div>
+        <div><span class="label">时间:</span> <span class="value">${o.time}</span></div>
+      </div>
+      ${o.card?`<div class="order-detail show">
+        <div class="detail-row"><span class="label">卡密/凭证:</span><span class="value">${o.card}<button class="copy-btn" onclick="copyText('${o.card.replace(/'/g,"\\'")}')">复制</button></span></div>
+      </div>`:''}
+      <div style="margin-top:8px;display:flex;gap:6px">
+        ${o.card?`<button class="btn-small" onclick="toggleDetail(this)">隐藏卡密</button>`:''}
+        <button class="btn-small" onclick="deleteOrder('${o.orderId}')">🗑️ 删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleDetail(btn){
+  const card=btn.closest('.order-card').querySelector('.order-detail');
+  if(card){card.classList.toggle('show');btn.textContent=card.classList.contains('show')?'隐藏卡密':'详情'}
+}
+
+function deleteOrder(id){
+  if(!confirm('确定删除该订单？'))return;
+  data.orders=data.orders.filter(o=>o.orderId!==id);
+  save();
+  log(`已删除订单: ${id}`);
+  renderAll();
+}
+
+function renderAll(){
+  renderMonitors();
+  renderResults();
+  updateStats();
+}
+
+// ============ 工具 ============
+function copyText(t){
+  navigator.clipboard.writeText(t).then(()=>log('已复制','ok'));
+}
+
+function showNotification(title,body){
+  const n=document.createElement('div');
+  n.className='notification';
+  n.innerHTML=`<div class="title">${title}</div><div class="body">${body.replace(/\n/g,'<br>')}</div>`;
+  document.body.appendChild(n);
+  setTimeout(()=>n.remove(),6000);
+}
+
+function clearAllData(){
+  if(!confirm('确定清空所有数据？此操作不可恢复！'))return;
+  data={contacts:[],orders:[],config:{}};
+  save();
+  renderAll();
+  log('已清空所有数据');
+}
+
+function exportCSV(){
+  if(data.orders.length===0){log('没有数据可导出','err');return}
+  const headers=['订单号','联系方式','商品','金额','状态','时间','卡密'];
+  const rows=data.orders.map(o=>[o.orderId,o.contact,o.product,o.amount,o.status,o.time,o.card||'']);
+  const csv='\uFEFF'+[headers,...rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`tghao_orders_${Date.now()}.csv`;
+  a.click();
+  log(`已导出 ${data.orders.length} 条订单`,'ok');
+}
+
+function updateStats(){
+  document.getElementById('statTotal').textContent=data.orders.length;
+  document.getElementById('statCompleted').textContent=data.orders.filter(o=>o.status==='已完成').length;
+  document.getElementById('statExpired').textContent=data.orders.filter(o=>o.status==='已过期').length;
+  document.getElementById('statContacts').textContent=data.contacts.length;
+}
+
+// ============ 键盘快捷键 ============
+document.getElementById('newContactInput')?.addEventListener('keydown',e=>{
+  if(e.key==='Enter')addContact();
+});
+
+// ============ 初始化 ============
+renderAll();
+log('监控系统已就绪','ok');
+log('提示: 请先在上方填写AppID并添加联系方式，然后点「测试连接」');
+
+// 页面可见性检测
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){
+    const newOrders=data.orders.filter(o=>o._new);
+    if(newOrders.length>0){
+      showNotification(`📬 ${newOrders.length} 条新订单`,'点击查看详情');
+      newOrders.forEach(o=>o._new=false);
+      save();
+      renderAll();
+    }
+  }
+});
+</script>
+</body>
+</html>
